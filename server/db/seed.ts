@@ -209,8 +209,8 @@ export function seedDatabase() {
       ['red-3', '/lifestyle/coffee-shops-2024', '/lifestyle', 301, 88, 'Redirect old coffee shop listing'],
       ['red-4', '/wellness/10-habits', '/health', 301, 215, 'Updated 10 simple habits URL'],
       ['red-5', '/category/journal', '/', 301, 64, 'Old WordPress category taxonomy'],
-      ['red-6', '/contact-us', '/about', 301, 93, 'Combined About & Contact page'],
-      ['red-7', '/media-kit', '/work-with-us', 301, 172, 'Partnership & Media kit landing page'],
+      ['red-6', '/contact-us', '/contact', 301, 93, 'Contact page redirect'],
+      ['red-7', '/media-kit', '/work', 301, 172, 'Partnership & Media kit landing page'],
       ['red-8', '/stories/swiss-alps', '/travel', 301, 55, 'Updated Swiss Alps photography guide'],
       ['red-9', '/tips/packing-light', '/travel', 301, 120, 'Travel essentials guide redirect'],
       ['red-10', '/morning-rituals-guide', '/health', 301, 78, 'Health & wellbeing daily routine redirect'],
@@ -257,8 +257,8 @@ export function seedDatabase() {
     insertSetting.run('canonical_domain', 'https://toufiqmotion.com');
     insertSetting.run('og_image', 'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80');
     insertSetting.run('twitter_card', 'summary_large_image');
-    insertSetting.run('google_site_verification', 'google-site-verification=toufiqmotion2026seo');
-    insertSetting.run('bing_site_verification', 'bing-verification-toufiq2026');
+    insertSetting.run('google_site_verification', '');
+    insertSetting.run('bing_site_verification', '');
     insertSetting.run('knowledge_type', 'Organization');
     insertSetting.run('knowledge_name', 'Toufiq Motion');
     insertSetting.run('knowledge_logo', 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80');
@@ -269,7 +269,7 @@ export function seedDatabase() {
       'https://twitter.com/toufiqmotion',
       'https://pinterest.com/toufiqmotion'
     ]));
-    insertSetting.run('robots_txt', `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: http://localhost:3000/sitemap.xml`);
+    insertSetting.run('robots_txt', `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: https://toufiqmotion.com/sitemap.xml`);
     insertSetting.run('last_pinged_at', new Date().toISOString());
 
     console.log('⚙️ Seeded global SEO configuration.');

@@ -311,7 +311,7 @@ export const YoastSeoCommandCenter: React.FC<YoastSeoCommandCenterProps> = ({
       focusKeyword: item.focusKeyword || '',
       metaTitle: item.metaTitle || item.title,
       metaDescription: item.metaDescription || '',
-      canonicalUrl: item.canonicalUrl || `https://toufiqmotion.com/${item.slug}`,
+      canonicalUrl: item.canonicalUrl || `https://toufiqmotion.com/article/${item.slug}`,
       noIndex: Boolean(item.noIndex)
     });
   };

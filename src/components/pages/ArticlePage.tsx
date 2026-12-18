@@ -107,11 +107,37 @@ export const ArticlePage: React.FC = () => {
     setLikes(currentArticle.likesCount ?? 0);
     setViews(currentArticle.viewsCount ?? 0);
 
-    // Dynamic document title & meta tags for SEO
+    // Dynamic document title, canonical & meta tags for SEO
     const prevTitle = document.title;
-    document.title = `${currentArticle.title} — Toufiq Motion Editorial`;
+    document.title = `${currentArticle.metaTitle || currentArticle.title} — Toufiq Motion Editorial`;
 
-    // Inject JSON-LD Schema markup for Google Rich Results
+    const canonicalOrigin = 'https://toufiqmotion.com';
+    const rawCanon = (currentArticle.canonicalUrl || '').trim();
+    const articleCanonical =
+      rawCanon && !rawCanon.match(new RegExp(`^https?://(?:www\\.)?toufiqmotion\\.com/${currentArticle.slug}/?$`, 'i'))
+        ? rawCanon
+        : `${canonicalOrigin}/article/${currentArticle.slug}`;
+
+    let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonicalEl) {
+      canonicalEl = document.createElement('link');
+      canonicalEl.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonicalEl);
+    }
+    canonicalEl.setAttribute('href', articleCanonical);
+
+    let descEl = document.querySelector('meta[name="description"]');
+    if (!descEl) {
+      descEl = document.createElement('meta');
+      descEl.setAttribute('name', 'description');
+      document.head.appendChild(descEl);
+    }
+    descEl.setAttribute('content', currentArticle.metaDescription || currentArticle.excerpt);
+
+    // Inject JSON-LD Schema markup for Google Rich Results (remove any SSR duplicate first)
+    const ssrSchema = document.getElementById('ssr-jsonld-schema');
+    if (ssrSchema) ssrSchema.remove();
+
     const scriptId = 'article-jsonld-schema';
     let scriptTag = document.getElementById(scriptId) as HTMLScriptElement | null;
     if (!scriptTag) {
@@ -141,12 +167,12 @@ export const ArticlePage: React.FC = () => {
         name: 'Toufiq Motion',
         logo: {
           '@type': 'ImageObject',
-          url: 'http://localhost:3000/favicon.svg'
+          url: `${canonicalOrigin}/favicon.svg`
         }
       },
       mainEntityOfPage: {
         '@type': 'WebPage',
-        '@id': typeof window !== 'undefined' ? window.location.href : `http://localhost:3000/article/${currentArticle.slug}`
+        '@id': articleCanonical
       }
     };
     scriptTag.textContent = JSON.stringify(schemaData);

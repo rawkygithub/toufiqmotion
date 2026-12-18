@@ -30,9 +30,67 @@ const PageLoader: React.FC = () => (
 const MainLayout: React.FC = () => {
   const { activePage } = useTheme();
 
-  // Instant scroll to top upon page navigation
+  // Instant scroll to top & sync canonical/meta for core routes upon navigation
   useEffect(() => {
     window.scrollTo(0, 0);
+
+    const coreMeta: Record<string, { title: string; desc: string; path: string }> = {
+      home: {
+        title: 'Toufiq Motion — Travel, Lifestyle & Wellbeing Editorial',
+        desc: 'A visual storytelling journal documenting mindful travel, slow living, and conscious wellbeing around the globe.',
+        path: '/',
+      },
+      travel: {
+        title: 'Travel Guides & Visual Stories — Toufiq Motion',
+        desc: 'Mindful travel guides, destination itineraries, hidden escapes, and cinematic photography from around the world.',
+        path: '/travel',
+      },
+      lifestyle: {
+        title: 'Lifestyle & Slow Living — Toufiq Motion',
+        desc: 'Stories on coffee culture, mindful design, minimalist rituals, and intentional slow living.',
+        path: '/lifestyle',
+      },
+      health: {
+        title: 'Health & Wellbeing — Toufiq Motion',
+        desc: 'Practical habits, mental clarity, nutrition notes, and conscious wellbeing practices for everyday balance.',
+        path: '/health',
+      },
+      work: {
+        title: 'Work With Us & Partnerships — Toufiq Motion',
+        desc: 'Partner with Toufiq Motion for editorial campaigns, destination storytelling, photography, and brand collaborations.',
+        path: '/work',
+      },
+      about: {
+        title: 'About Toufiq Motion — Editorial Journal',
+        desc: 'Meet Toufiq Motion — photographer, filmmaker, and storyteller behind the travel, lifestyle, and wellbeing journal.',
+        path: '/about',
+      },
+      contact: {
+        title: 'Contact — Toufiq Motion',
+        desc: 'Get in touch with Toufiq Motion for editorial inquiries, collaborations, press, or reader questions.',
+        path: '/contact',
+      },
+    };
+
+    const meta = coreMeta[activePage];
+    if (meta) {
+      document.title = meta.title;
+      let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonicalEl) {
+        canonicalEl = document.createElement('link');
+        canonicalEl.setAttribute('rel', 'canonical');
+        document.head.appendChild(canonicalEl);
+      }
+      canonicalEl.setAttribute('href', `https://toufiqmotion.com${meta.path}`);
+
+      let descEl = document.querySelector('meta[name="description"]');
+      if (!descEl) {
+        descEl = document.createElement('meta');
+        descEl.setAttribute('name', 'description');
+        document.head.appendChild(descEl);
+      }
+      descEl.setAttribute('content', meta.desc);
+    }
   }, [activePage]);
 
   const isAdmin = activePage === 'admin' || activePage?.startsWith('admin');

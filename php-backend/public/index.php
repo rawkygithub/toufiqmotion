@@ -10,6 +10,31 @@ require_once __DIR__ . '/api/services/HeadTagsService.php';
 
 $method = Request::method();
 $path   = Request::path();
+$rawUri = $_SERVER['REQUEST_URI'] ?? '/';
+$qPos   = strpos($rawUri, '?');
+$rawPath = $qPos === false ? $rawUri : substr($rawUri, 0, $qPos);
+$rawQuery = $qPos === false ? '' : substr($rawUri, $qPos);
+
+// 0. Canonical Host (www -> non-www) & Trailing Slash Normalization (301) for GET/HEAD
+if ($method === 'GET' || $method === 'HEAD') {
+    $host = strtolower((string)($_SERVER['HTTP_HOST'] ?? ''));
+    if (str_starts_with($host, 'www.')) {
+        $canonicalHost = substr($host, 4);
+        header("Location: https://{$canonicalHost}{$rawUri}", true, 301);
+        exit;
+    }
+    if (
+        $rawPath !== '/' &&
+        str_ends_with($rawPath, '/') &&
+        !str_starts_with($rawPath, '/api/') &&
+        !str_starts_with($rawPath, '/assets/') &&
+        !str_starts_with($rawPath, '/uploads/')
+    ) {
+        $trimmed = '/' . trim($rawPath, '/');
+        header("Location: {$trimmed}{$rawQuery}", true, 301);
+        exit;
+    }
+}
 
 // 1. Dynamic XML Sitemap (/sitemap.xml)
 if ($path === '/sitemap.xml') {
@@ -47,7 +72,7 @@ if ($path === '/sitemap.xml') {
 
         foreach ($articles as $a) {
             $rawDate = (string)($a['updated_at'] ?: ($a['created_at'] ?: date('Y-m-d')));
-            $lastmod = explode(' ', $rawDate)[0];
+            $lastmod = explode('T', explode(' ', $rawDate)[0])[0];
             $cleanSlug = trim((string)$a['slug'], '/');
             $loc = htmlspecialchars("{$baseUrl}/article/{$cleanSlug}", ENT_XML1, 'UTF-8');
             $xml .= "  <url>\n    <loc>{$loc}</loc>\n    <lastmod>{$lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.90</priority>\n  </url>\n";
@@ -59,7 +84,7 @@ if ($path === '/sitemap.xml') {
                 continue;
             }
             $rawDate = (string)($cp['updated_at'] ?: ($cp['created_at'] ?: date('Y-m-d')));
-            $lastmod = explode(' ', $rawDate)[0];
+            $lastmod = explode('T', explode(' ', $rawDate)[0])[0];
             $loc = htmlspecialchars("{$baseUrl}/{$cleanSlug}", ENT_XML1, 'UTF-8');
             $xml .= "  <url>\n    <loc>{$loc}</loc>\n    <lastmod>{$lastmod}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.85</priority>\n  </url>\n";
         }
@@ -82,15 +107,23 @@ if ($path === '/sitemap.xml') {
 // 2. Dynamic Robots.txt (/robots.txt)
 if ($path === '/robots.txt') {
     header('Content-Type: text/plain; charset=utf-8');
+    header('Cache-Control: no-cache, must-revalidate');
     try {
         $pdo = Database::getConnection();
         $stmt = $pdo->query("SELECT `value` FROM `seo_settings` WHERE `key` = 'robots_txt' LIMIT 1");
         $row = $stmt->fetch();
-        $baseUrl = Database::baseUrl();
-        $defaultRobots = "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {$baseUrl}/sitemap.xml";
-        echo ($row && !empty(trim((string)$row['value']))) ? $row['value'] : $defaultRobots;
+        $baseUrl = Database::canonicalDomain();
+        $sitemapUrl = "{$baseUrl}/sitemap.xml";
+        $defaultRobots = "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: {$sitemapUrl}";
+        $robotsBody = ($row && !empty(trim((string)$row['value']))) ? (string)$row['value'] : $defaultRobots;
+        // Automatically replace any stale localhost sitemap URL with the real canonical domain
+        $robotsBody = preg_replace('#^Sitemap:\s*https?://(?:localhost|127\.0\.0\.1)(?::\d+)?/.*$#im', "Sitemap: {$sitemapUrl}", $robotsBody) ?? $robotsBody;
+        if (!preg_match('#^Sitemap:\s*https?://#im', $robotsBody)) {
+            $robotsBody = rtrim($robotsBody) . "\n\nSitemap: {$sitemapUrl}";
+        }
+        echo $robotsBody;
     } catch (Throwable $e) {
-        echo "User-agent: *\nDisallow:";
+        echo "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\n\nSitemap: https://toufiqmotion.com/sitemap.xml";
     }
     exit;
 }
@@ -159,7 +192,15 @@ if ($method === 'GET' || $method === 'HEAD') {
         if ($redirect) {
             $pdo->prepare('UPDATE `seo_redirects` SET `hits_count` = `hits_count` + 1, `last_accessed` = CURRENT_TIMESTAMP WHERE `id` = ?')
                 ->execute([$redirect['id']]);
-            header('Location: ' . $redirect['target_path'], true, (int)($redirect['redirect_code'] ?: 301));
+            $target = (string)$redirect['target_path'];
+            // Collapse known redirect chains to a single 301 hop
+            if (strtolower(rtrim($target, '/')) === '/work-with-us') {
+                $target = '/work';
+            }
+            if (strtolower(rtrim($cleanPath, '/')) === '/contact-us' && strtolower(rtrim($target, '/')) === '/about') {
+                $target = '/contact';
+            }
+            header('Location: ' . $target, true, (int)($redirect['redirect_code'] ?: 301));
             exit;
         }
 
@@ -209,11 +250,204 @@ if ($method === 'GET' || $method === 'HEAD') {
     }
 }
 
-// 5. Serve React SPA Shell with Dynamic Server-Side <head> Tag Injection
+// 5. Resolve Route, Per-Page Server-Side SEO Meta, Real HTTP 404 & Serve SPA Shell
 header('Cache-Control: no-store, no-cache, must-revalidate, proxy-revalidate');
 header('Pragma: no-cache');
 header('Expires: 0');
 header('Content-Type: text/html; charset=utf-8');
+
+$canonicalBase = 'https://toufiqmotion.com';
+$seoMap = [];
+try {
+    $canonicalBase = Database::canonicalDomain();
+    $seoMap = HeadTagsService::getSettingsMap();
+} catch (Throwable $e) {}
+
+$defaultDesc = trim((string)($seoMap['meta_description'] ?? '')) ?: 'A visual storytelling journal documenting mindful travel, slow living, and conscious wellbeing around the globe.';
+$defaultOgImg = trim((string)($seoMap['og_image'] ?? ''));
+$siteName = trim((string)($seoMap['knowledge_name'] ?? '')) ?: 'Toufiq Motion';
+$twitterCard = trim((string)($seoMap['twitter_card'] ?? '')) ?: 'summary_large_image';
+
+$cleanRoute = strtolower(rtrim($path, '/'));
+if ($cleanRoute === '') $cleanRoute = '/';
+
+$coreRoutes = [
+    '/' => [
+        'title' => 'Toufiq Motion — Travel, Lifestyle & Wellbeing Editorial',
+        'description' => $defaultDesc,
+    ],
+    '/travel' => [
+        'title' => 'Travel Guides & Visual Stories — Toufiq Motion',
+        'description' => 'Mindful travel guides, destination itineraries, hidden escapes, and cinematic photography from around the world.',
+    ],
+    '/lifestyle' => [
+        'title' => 'Lifestyle & Slow Living — Toufiq Motion',
+        'description' => 'Stories on coffee culture, mindful design, minimalist rituals, and intentional slow living.',
+    ],
+    '/health' => [
+        'title' => 'Health & Wellbeing — Toufiq Motion',
+        'description' => 'Practical habits, mental clarity, nutrition notes, and conscious wellbeing practices for everyday balance.',
+    ],
+    '/work' => [
+        'title' => 'Work With Us & Partnerships — Toufiq Motion',
+        'description' => 'Partner with Toufiq Motion for editorial campaigns, destination storytelling, photography, and brand collaborations.',
+    ],
+    '/about' => [
+        'title' => 'About Toufiq Motion — Editorial Journal',
+        'description' => 'Meet Toufiq Motion — photographer, filmmaker, and storyteller behind the travel, lifestyle, and wellbeing journal.',
+    ],
+    '/contact' => [
+        'title' => 'Contact — Toufiq Motion',
+        'description' => 'Get in touch with Toufiq Motion for editorial inquiries, collaborations, press, or reader questions.',
+    ],
+];
+
+$httpStatus = 200;
+$pageMeta = null;
+
+if ($cleanRoute === '/admin' || str_starts_with($cleanRoute, '/admin/')) {
+    $pageMeta = [
+        'title' => 'Admin Studio — Toufiq Motion',
+        'description' => 'Toufiq Motion Editorial CMS.',
+        'robots' => 'noindex, nofollow',
+        'siteName' => $siteName,
+        'twitterCard' => $twitterCard,
+    ];
+} elseif (isset($coreRoutes[$cleanRoute])) {
+    $canonicalUrl = $cleanRoute === '/' ? "{$canonicalBase}/" : "{$canonicalBase}{$cleanRoute}";
+    $pageMeta = [
+        'title' => $coreRoutes[$cleanRoute]['title'],
+        'description' => $coreRoutes[$cleanRoute]['description'],
+        'canonical' => $canonicalUrl,
+        'robots' => 'index, follow',
+        'ogType' => 'website',
+        'ogImage' => $defaultOgImg,
+        'siteName' => $siteName,
+        'twitterCard' => $twitterCard,
+    ];
+} elseif (preg_match('#^/article/([^/]+)$#', $cleanRoute, $artMatch)) {
+    $slugLookup = urldecode($artMatch[1]);
+    $article = null;
+    try {
+        $pdo = Database::getConnection();
+        $stmt = $pdo->prepare('SELECT * FROM `articles` WHERE LOWER(`slug`) = ? AND `published` = 1 LIMIT 1');
+        $stmt->execute([$slugLookup]);
+        $article = $stmt->fetch();
+    } catch (Throwable $e) {}
+
+    if ($article) {
+        $artSlug = (string)$article['slug'];
+        $artTitle = trim((string)($article['meta_title'] ?: $article['title'])) . ' — Toufiq Motion Editorial';
+        $artDesc = trim((string)($article['meta_description'] ?: $article['excerpt'])) ?: $defaultDesc;
+        $artCanon = trim((string)($article['canonical_url'] ?? ''));
+        if ($artCanon === '' || preg_match('#^https?://(?:www\.)?toufiqmotion\.com/' . preg_quote($artSlug, '#') . '/?$#i', $artCanon)) {
+            $artCanon = "{$canonicalBase}/article/{$artSlug}";
+        }
+        $artImg = trim((string)($article['og_image'] ?: ($article['image'] ?: $defaultOgImg)));
+        if ($artImg !== '' && str_starts_with($artImg, '/')) {
+            $artImg = $canonicalBase . $artImg;
+        }
+        $isNoIndex = !empty($article['no_index']);
+        $pubDate = (string)($article['created_at'] ?: $article['date']);
+        $modDate = (string)($article['updated_at'] ?: $pubDate);
+
+        $jsonLd = [
+            '@context' => 'https://schema.org',
+            '@type' => 'BlogPosting',
+            'headline' => (string)$article['title'],
+            'description' => $artDesc,
+            'image' => $artImg !== '' ? [$artImg] : [],
+            'datePublished' => $pubDate,
+            'dateModified' => $modDate,
+            'author' => [
+                [
+                    '@type' => 'Person',
+                    'name' => (string)($article['author_name'] ?: $siteName),
+                    'jobTitle' => (string)($article['author_role'] ?: 'Editor'),
+                ],
+            ],
+            'publisher' => [
+                '@type' => 'Organization',
+                'name' => $siteName,
+                'logo' => [
+                    '@type' => 'ImageObject',
+                    'url' => "{$canonicalBase}/favicon.svg",
+                ],
+            ],
+            'mainEntityOfPage' => [
+                '@type' => 'WebPage',
+                '@id' => $artCanon,
+            ],
+        ];
+
+        $pageMeta = [
+            'title' => $artTitle,
+            'description' => $artDesc,
+            'canonical' => $artCanon,
+            'robots' => $isNoIndex ? 'noindex, nofollow' : 'index, follow, max-image-preview:large',
+            'ogType' => 'article',
+            'ogTitle' => trim((string)($article['meta_title'] ?: $article['title'])),
+            'ogDescription' => $artDesc,
+            'ogImage' => $artImg,
+            'ogUrl' => $artCanon,
+            'siteName' => $siteName,
+            'twitterCard' => $twitterCard,
+            'jsonLd' => $jsonLd,
+        ];
+    } else {
+        $httpStatus = 404;
+        $pageMeta = [
+            'title' => 'Story Not Found — Toufiq Motion',
+            'description' => 'The requested story could not be found.',
+            'robots' => 'noindex, nofollow',
+            'siteName' => $siteName,
+            'twitterCard' => $twitterCard,
+        ];
+    }
+} else {
+    $pageSlug = trim($cleanRoute, '/');
+    $customPage = null;
+    if ($pageSlug !== '' && !str_contains($pageSlug, '/')) {
+        try {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare("SELECT * FROM `pages` WHERE LOWER(`slug`) = ? AND `status` = 'published' LIMIT 1");
+            $stmt->execute([urldecode($pageSlug)]);
+            $customPage = $stmt->fetch();
+        } catch (Throwable $e) {}
+    }
+
+    if ($customPage) {
+        $cpSlug = trim((string)$customPage['slug'], '/');
+        $cpTitle = trim((string)($customPage['meta_title'] ?: $customPage['title'])) . ' • Toufiq Motion';
+        $cpDesc = trim((string)($customPage['meta_description'] ?: $defaultDesc));
+        $cpCanon = trim((string)($customPage['canonical_url'] ?? '')) ?: "{$canonicalBase}/{$cpSlug}";
+        $isNoIndex = !empty($customPage['no_index']);
+
+        $pageMeta = [
+            'title' => $cpTitle,
+            'description' => $cpDesc,
+            'canonical' => $cpCanon,
+            'robots' => $isNoIndex ? 'noindex, nofollow' : 'index, follow',
+            'ogType' => 'website',
+            'ogTitle' => trim((string)($customPage['meta_title'] ?: $customPage['title'])),
+            'ogDescription' => $cpDesc,
+            'ogImage' => $defaultOgImg,
+            'ogUrl' => $cpCanon,
+            'siteName' => $siteName,
+            'twitterCard' => $twitterCard,
+        ];
+    } else {
+        // Real HTTP 404 prevents Soft 404 issues in Google Search Console while still rendering the SPA UI
+        $httpStatus = 404;
+        $pageMeta = [
+            'title' => 'Page Not Found — Toufiq Motion',
+            'description' => 'The page you are looking for does not exist.',
+            'robots' => 'noindex, nofollow',
+            'siteName' => $siteName,
+            'twitterCard' => $twitterCard,
+        ];
+    }
+}
 
 $shellFile = is_file(APP_SHELL_HTML)
     ? APP_SHELL_HTML
@@ -225,6 +459,7 @@ if ($shellFile === null) {
     exit;
 }
 
+http_response_code($httpStatus);
 $rawHtml   = (string)file_get_contents($shellFile);
-$finalHtml = HeadTagsService::injectHeadTagsIntoHtml($rawHtml);
+$finalHtml = HeadTagsService::injectHeadTagsIntoHtml($rawHtml, $pageMeta);
 echo $finalHtml;

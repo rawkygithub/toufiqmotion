@@ -234,7 +234,7 @@ class PostsController
         $hasAff    = !empty($body['hasAffiliateLinks']) ? 1 : 0;
 
         $canonicalBase = Database::canonicalDomain();
-        $canonicalUrl  = !empty($body['canonicalUrl']) ? (string)$body['canonicalUrl'] : "{$canonicalBase}/{$slug}";
+        $canonicalUrl  = !empty($body['canonicalUrl']) ? (string)$body['canonicalUrl'] : "{$canonicalBase}/article/{$slug}";
 
         $stmt = $pdo->prepare('
             INSERT INTO `articles` (

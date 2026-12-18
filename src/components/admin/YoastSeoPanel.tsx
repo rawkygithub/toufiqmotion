@@ -255,7 +255,7 @@ export const YoastSeoPanel: React.FC<YoastSeoPanelProps> = ({
         '@type': 'BlogPosting',
         mainEntityOfPage: {
           '@type': 'WebPage',
-          '@id': seoData.canonicalUrl || `https://toufiqmotion.com/${seoData.slug}`
+          '@id': seoData.canonicalUrl || (seoData.slug ? `https://toufiqmotion.com/article/${seoData.slug}` : 'https://toufiqmotion.com/')
         },
         headline: seoData.metaTitle || articleTitle,
         description: seoData.metaDescription,

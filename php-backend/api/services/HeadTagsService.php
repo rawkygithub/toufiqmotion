@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 class HeadTagsService
 {
+    private const DUMMY_GOOGLE_VERIFICATION = ['google-site-verification=toufiqmotion2026seo', 'toufiqmotion2026seo'];
+    private const DUMMY_GA_IDS = ['G-TOUFIQ2026'];
+    private const DUMMY_GTM_IDS = ['GTM-N9XYZ77'];
+
     public static function getSettingsMap(): array
     {
         $pdo = Database::getConnection();
@@ -14,14 +18,37 @@ class HeadTagsService
         return $s;
     }
 
+    public static function normalizeGoogleVerification(string $raw): string
+    {
+        $gsc = trim($raw);
+        if ($gsc === '' || in_array(strtolower($gsc), self::DUMMY_GOOGLE_VERIFICATION, true)) {
+            return '';
+        }
+        if (str_starts_with($gsc, '<meta') || str_starts_with($gsc, '<')) {
+            return $gsc;
+        }
+        if (stripos($gsc, 'google-site-verification=') === 0) {
+            $gsc = trim(substr($gsc, strlen('google-site-verification=')));
+        }
+        if ($gsc === '' || in_array(strtolower($gsc), self::DUMMY_GOOGLE_VERIFICATION, true)) {
+            return '';
+        }
+        return $gsc;
+    }
+
+    public static function isPlaceholderAnalyticsId(string $id, array $placeholders): bool
+    {
+        return $id === '' || in_array(strtoupper(trim($id)), $placeholders, true);
+    }
+
     public static function buildHeadTagsHtml(): string
     {
         try {
             $s = self::getSettingsMap();
             $head = "\n    <!-- Injected SEO, Analytics & Custom Head Tags -->\n";
 
-            // 1. Google Site Verification
-            $gsc = trim($s['google_site_verification'] ?? '');
+            // 1. Google Site Verification (skip dummy seed values & strip accidental prefix)
+            $gsc = self::normalizeGoogleVerification($s['google_site_verification'] ?? '');
             if ($gsc !== '') {
                 if (str_starts_with($gsc, '<meta') || str_starts_with($gsc, '<')) {
                     $head .= "    {$gsc}\n";
@@ -33,7 +60,7 @@ class HeadTagsService
 
             // 2. Bing Webmaster Verification
             $bing = trim($s['bing_site_verification'] ?? '');
-            if ($bing !== '') {
+            if ($bing !== '' && strtolower($bing) !== 'bing-verification-toufiq2026') {
                 if (str_starts_with($bing, '<meta') || str_starts_with($bing, '<')) {
                     $head .= "    {$bing}\n";
                 } else {
@@ -44,7 +71,7 @@ class HeadTagsService
 
             // 3. Google Analytics 4 (GA4)
             $gaId = trim($s['google_analytics_id'] ?? '');
-            if ($gaId !== '') {
+            if (!self::isPlaceholderAnalyticsId($gaId, self::DUMMY_GA_IDS)) {
                 $safeGa = htmlspecialchars($gaId, ENT_QUOTES, 'UTF-8');
                 $head .= "    <!-- Google Analytics (GA4) -->\n";
                 $head .= "    <script async src=\"https://www.googletagmanager.com/gtag/js?id={$safeGa}\"></script>\n";
@@ -58,7 +85,7 @@ class HeadTagsService
 
             // 4. Google Tag Manager (GTM)
             $gtmId = trim($s['google_tag_manager_id'] ?? '');
-            if ($gtmId !== '') {
+            if (!self::isPlaceholderAnalyticsId($gtmId, self::DUMMY_GTM_IDS)) {
                 $safeGtm = htmlspecialchars($gtmId, ENT_QUOTES, 'UTF-8');
                 $head .= "    <!-- Google Tag Manager -->\n";
                 $head .= "    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':\n";
@@ -82,11 +109,88 @@ class HeadTagsService
         }
     }
 
-    public static function injectHeadTagsIntoHtml(string $html): string
+    public static function injectHeadTagsIntoHtml(string $html, ?array $pageMeta = null): string
     {
         // 0. Remove any orphan svg text snippet if ever left behind in templates
         $html = str_replace(["<text y='.9em' font-size='90'>✨</text></svg>\" />", "✨\" />"], '', $html);
         $html = preg_replace('/<text\s+y=[^>]*>.*?<\/svg>["\']?\s*\/?>/is', '', $html);
+
+        // 1. Apply per-page dynamic <title>, <meta name="description">, <link rel="canonical">, robots, OG/Twitter & JSON-LD
+        if ($pageMeta !== null) {
+            $title       = trim((string)($pageMeta['title'] ?? ''));
+            $description = trim((string)($pageMeta['description'] ?? ''));
+            $canonical   = trim((string)($pageMeta['canonical'] ?? ''));
+            $robots      = trim((string)($pageMeta['robots'] ?? 'index, follow'));
+            $ogTitle     = trim((string)($pageMeta['ogTitle'] ?? $title));
+            $ogDesc      = trim((string)($pageMeta['ogDescription'] ?? $description));
+            $ogImage     = trim((string)($pageMeta['ogImage'] ?? ''));
+            $ogType      = trim((string)($pageMeta['ogType'] ?? 'website'));
+            $ogUrl       = trim((string)($pageMeta['ogUrl'] ?? $canonical));
+            $siteName    = trim((string)($pageMeta['siteName'] ?? 'Toufiq Motion'));
+            $twitterCard = trim((string)($pageMeta['twitterCard'] ?? 'summary_large_image'));
+            $jsonLd      = $pageMeta['jsonLd'] ?? null;
+
+            if ($title !== '') {
+                $safeTitle = htmlspecialchars($title, ENT_QUOTES, 'UTF-8');
+                $html = preg_replace_callback('/<title\b[^>]*>.*?<\/title>/is', static fn() => "<title>{$safeTitle}</title>", $html, 1) ?? $html;
+            }
+
+            if ($description !== '') {
+                $safeDesc = htmlspecialchars($description, ENT_QUOTES, 'UTF-8');
+                if (preg_match('/<meta\b[^>]*\bname=["\']description["\'][^>]*>/i', $html)) {
+                    $html = preg_replace_callback('/<meta\b[^>]*\bname=["\']description["\'][^>]*>/i', static fn() => "<meta name=\"description\" content=\"{$safeDesc}\" />", $html, 1) ?? $html;
+                } else {
+                    $html = str_replace('</head>', "    <meta name=\"description\" content=\"{$safeDesc}\" />\n  </head>", $html);
+                }
+            }
+
+            // Strip any pre-existing canonical/robots/OG/Twitter tags to prevent duplicates
+            $html = preg_replace('/<link\b[^>]*\brel=["\']canonical["\'][^>]*>\s*/i', '', $html);
+            $html = preg_replace('/<meta\b[^>]*\bname=["\']robots["\'][^>]*>\s*/i', '', $html);
+
+            $seoBlock = "\n    <!-- Server-Rendered Per-Page SEO Meta -->\n";
+            if ($robots !== '') {
+                $seoBlock .= '    <meta name="robots" content="' . htmlspecialchars($robots, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($canonical !== '') {
+                $seoBlock .= '    <link rel="canonical" href="' . htmlspecialchars($canonical, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            $seoBlock .= '    <meta property="og:site_name" content="' . htmlspecialchars($siteName, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            $seoBlock .= '    <meta property="og:type" content="' . htmlspecialchars($ogType, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            if ($ogTitle !== '') {
+                $seoBlock .= '    <meta property="og:title" content="' . htmlspecialchars($ogTitle, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($ogDesc !== '') {
+                $seoBlock .= '    <meta property="og:description" content="' . htmlspecialchars($ogDesc, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($ogUrl !== '') {
+                $seoBlock .= '    <meta property="og:url" content="' . htmlspecialchars($ogUrl, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($ogImage !== '') {
+                $seoBlock .= '    <meta property="og:image" content="' . htmlspecialchars($ogImage, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            $seoBlock .= '    <meta name="twitter:card" content="' . htmlspecialchars($twitterCard, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            if ($ogTitle !== '') {
+                $seoBlock .= '    <meta name="twitter:title" content="' . htmlspecialchars($ogTitle, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($ogDesc !== '') {
+                $seoBlock .= '    <meta name="twitter:description" content="' . htmlspecialchars($ogDesc, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if ($ogImage !== '') {
+                $seoBlock .= '    <meta name="twitter:image" content="' . htmlspecialchars($ogImage, ENT_QUOTES, 'UTF-8') . "\" />\n";
+            }
+            if (is_array($jsonLd) && count($jsonLd) > 0) {
+                $encoded = json_encode($jsonLd, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG);
+                if ($encoded !== false) {
+                    $seoBlock .= "    <script id=\"ssr-jsonld-schema\" type=\"application/ld+json\">{$encoded}</script>\n";
+                }
+            }
+            $seoBlock .= "    <!-- End Server-Rendered Per-Page SEO Meta -->\n";
+
+            if (str_contains($html, '</head>')) {
+                $html = str_replace('</head>', $seoBlock . '  </head>', $html);
+            }
+        }
 
         try {
             $pdo = Database::getConnection();

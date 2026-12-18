@@ -51,9 +51,28 @@ export const DynamicCustomPage: React.FC<DynamicCustomPageProps> = ({ slug }) =>
         if (isMounted) {
           setPage(res.page);
           
-          // Set dynamic meta title
+          // Set dynamic meta title, description & canonical
           const title = res.page.meta_title || res.page.title;
           document.title = `${title} • Toufiq Motion`;
+
+          const pageCanonical = (res.page.canonical_url || '').trim() || `https://toufiqmotion.com/${slug.replace(/^\/+|\/+$/g, '')}`;
+          let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+          if (!canonicalEl) {
+            canonicalEl = document.createElement('link');
+            canonicalEl.setAttribute('rel', 'canonical');
+            document.head.appendChild(canonicalEl);
+          }
+          canonicalEl.setAttribute('href', pageCanonical);
+
+          if (res.page.meta_description) {
+            let descEl = document.querySelector('meta[name="description"]');
+            if (!descEl) {
+              descEl = document.createElement('meta');
+              descEl.setAttribute('name', 'description');
+              document.head.appendChild(descEl);
+            }
+            descEl.setAttribute('content', res.page.meta_description);
+          }
 
           // If page has a post_grid block, fetch articles
           const hasPostGrid = res.page.blocks_json?.some((b: PageBlock) => b.type === 'post_grid');
