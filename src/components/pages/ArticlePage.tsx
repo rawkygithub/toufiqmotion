@@ -109,12 +109,17 @@ export const ArticlePage: React.FC = () => {
 
     // Dynamic document title, canonical & meta tags for SEO
     const prevTitle = document.title;
-    document.title = `${currentArticle.metaTitle || currentArticle.title} — Toufiq Motion Editorial`;
+    const rawArtTitle = (currentArticle.metaTitle || currentArticle.title).trim();
+    document.title = /toufiq motion/i.test(rawArtTitle) ? rawArtTitle : `${rawArtTitle} — Toufiq Motion Editorial`;
 
     const canonicalOrigin = 'https://toufiqmotion.com';
     const rawCanon = (currentArticle.canonicalUrl || '').trim();
+    const isSameHostBareCanonical =
+      Boolean(rawCanon) &&
+      /^https?:\/\/(?:www\.)?toufiqmotion\.com\//i.test(rawCanon) &&
+      !/^https?:\/\/(?:www\.)?toufiqmotion\.com\/article\//i.test(rawCanon);
     const articleCanonical =
-      rawCanon && !rawCanon.match(new RegExp(`^https?://(?:www\\.)?toufiqmotion\\.com/${currentArticle.slug}/?$`, 'i'))
+      rawCanon && !isSameHostBareCanonical
         ? rawCanon
         : `${canonicalOrigin}/article/${currentArticle.slug}`;
 

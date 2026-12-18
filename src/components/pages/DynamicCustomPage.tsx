@@ -52,8 +52,8 @@ export const DynamicCustomPage: React.FC<DynamicCustomPageProps> = ({ slug }) =>
           setPage(res.page);
           
           // Set dynamic meta title, description & canonical
-          const title = res.page.meta_title || res.page.title;
-          document.title = `${title} • Toufiq Motion`;
+          const rawTitle = (res.page.meta_title || res.page.title).trim();
+          document.title = /toufiq motion/i.test(rawTitle) ? rawTitle : `${rawTitle} • Toufiq Motion`;
 
           const pageCanonical = (res.page.canonical_url || '').trim() || `https://toufiqmotion.com/${slug.replace(/^\/+|\/+$/g, '')}`;
           let canonicalEl = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;

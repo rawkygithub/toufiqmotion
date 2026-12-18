@@ -337,10 +337,14 @@ if ($cleanRoute === '/admin' || str_starts_with($cleanRoute, '/admin/')) {
 
     if ($article) {
         $artSlug = (string)$article['slug'];
-        $artTitle = trim((string)($article['meta_title'] ?: $article['title'])) . ' — Toufiq Motion Editorial';
+        $rawArtTitle = trim((string)($article['meta_title'] ?: $article['title']));
+        $artTitle = stripos($rawArtTitle, 'toufiq motion') !== false ? $rawArtTitle : "{$rawArtTitle} — Toufiq Motion Editorial";
         $artDesc = trim((string)($article['meta_description'] ?: $article['excerpt'])) ?: $defaultDesc;
         $artCanon = trim((string)($article['canonical_url'] ?? ''));
-        if ($artCanon === '' || preg_match('#^https?://(?:www\.)?toufiqmotion\.com/' . preg_quote($artSlug, '#') . '/?$#i', $artCanon)) {
+        $isSameHostBareCanonical = $artCanon !== ''
+            && preg_match('#^https?://(?:www\.)?toufiqmotion\.com/#i', $artCanon)
+            && !preg_match('#^https?://(?:www\.)?toufiqmotion\.com/article/#i', $artCanon);
+        if ($artCanon === '' || $isSameHostBareCanonical) {
             $artCanon = "{$canonicalBase}/article/{$artSlug}";
         }
         $artImg = trim((string)($article['og_image'] ?: ($article['image'] ?: $defaultOgImg)));
@@ -418,7 +422,8 @@ if ($cleanRoute === '/admin' || str_starts_with($cleanRoute, '/admin/')) {
 
     if ($customPage) {
         $cpSlug = trim((string)$customPage['slug'], '/');
-        $cpTitle = trim((string)($customPage['meta_title'] ?: $customPage['title'])) . ' • Toufiq Motion';
+        $rawCpTitle = trim((string)($customPage['meta_title'] ?: $customPage['title']));
+        $cpTitle = stripos($rawCpTitle, 'toufiq motion') !== false ? $rawCpTitle : "{$rawCpTitle} • Toufiq Motion";
         $cpDesc = trim((string)($customPage['meta_description'] ?: $defaultDesc));
         $cpCanon = trim((string)($customPage['canonical_url'] ?? '')) ?: "{$canonicalBase}/{$cpSlug}";
         $isNoIndex = !empty($customPage['no_index']);
