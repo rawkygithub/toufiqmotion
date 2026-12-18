@@ -235,6 +235,10 @@ router.post('/', requireAuth, (req: AuthRequest, res) => {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
   `);
 
+  const userRow = db
+    .prepare('SELECT name, avatar FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1')
+    .get(req.user?.email || '') as { name?: string; avatar?: string } | undefined;
+
   stmt.run(
     id,
     slug,
@@ -246,8 +250,8 @@ router.post('/', requireAuth, (req: AuthRequest, res) => {
     readTime,
     image,
     featured ? 1 : 0,
-    req.user?.email === 'admin@toufiqmotion.com' ? 'Toufiq Motion' : 'Editorial Team',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
+    userRow?.name?.trim() || (req.user?.email === 'admin@toufiqmotion.com' ? 'Toufiq Motion' : 'Editorial Team'),
+    userRow?.avatar?.trim() || '',
     'Founder & Travel Photographer',
     quote || null,
     JSON.stringify(tags),
@@ -256,7 +260,7 @@ router.post('/', requireAuth, (req: AuthRequest, res) => {
     focusKeyword,
     metaTitle || title,
     metaDescription || excerpt,
-    canonicalUrl || `https://toufiqmotion.com/${slug}`,
+    canonicalUrl || `https://toufiqmotion.com/article/${slug}`,
     noIndex ? 1 : 0,
     ogImage || image,
     seoScore,

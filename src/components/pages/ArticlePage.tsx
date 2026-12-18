@@ -29,7 +29,8 @@ export const ArticlePage: React.FC = () => {
     toggleBookmark,
     ambientLight,
     setAmbientLight,
-    articles
+    articles,
+    siteSettings
   } = useTheme();
 
   const [currentArticle, setCurrentArticle] = useState<Article | null>(selectedArticle);
@@ -255,6 +256,14 @@ export const ArticlePage: React.FC = () => {
     }
   };
 
+  const rawAuthorAvatar = (currentArticle.author.avatar || '').trim();
+  const isDummyAvatar = !rawAuthorAvatar || rawAuthorAvatar.includes('photo-1507003211169-0a1dd7228f2d');
+  const displayAuthorAvatar = isDummyAvatar
+    ? (siteSettings?.admin_avatar || rawAuthorAvatar)
+    : rawAuthorAvatar;
+  const displayAuthorName = currentArticle.author.name || siteSettings?.admin_name || 'Toufiq Motion';
+  const displayAuthorRole = currentArticle.author.role || siteSettings?.admin_role_title || 'Founder & Travel Photographer';
+
   const handleLike = async () => {
     if (!hasLiked) {
       setLikes((prev) => prev + 1);
@@ -436,13 +445,13 @@ export const ArticlePage: React.FC = () => {
             <div className="flex items-center justify-between py-4 border-y border-[#ECE7DF] pt-4 mt-6">
               <div className="flex items-center gap-3.5">
                 <img
-                  src={currentArticle.author.avatar}
-                  alt={currentArticle.author.name}
+                  src={displayAuthorAvatar}
+                  alt={displayAuthorName}
                   className="w-12 h-12 rounded-full object-cover ring-2 ring-[#E8734A]/40 shadow-xs"
                 />
                 <div>
-                  <h4 className="font-bold text-sm text-[#1E1B18]">{currentArticle.author.name}</h4>
-                  <p className="text-xs text-[#8C8477]">{currentArticle.author.role}</p>
+                  <h4 className="font-bold text-sm text-[#1E1B18]">{displayAuthorName}</h4>
+                  <p className="text-xs text-[#8C8477]">{displayAuthorRole}</p>
                 </div>
               </div>
 
@@ -529,8 +538,8 @@ export const ArticlePage: React.FC = () => {
           {/* Author Deep Bio Card */}
           <div className="p-6 sm:p-8 bg-[#FAF8F5] rounded-3xl border border-[#EDE8E0] shadow-2xs flex flex-col sm:flex-row gap-6 items-center sm:items-start">
             <img
-              src={currentArticle.author.avatar}
-              alt={currentArticle.author.name}
+              src={displayAuthorAvatar}
+              alt={displayAuthorName}
               className="w-20 h-20 rounded-full object-cover shrink-0 ring-4 ring-[#E8734A]/20 shadow-xs"
             />
             <div className="space-y-2 text-center sm:text-left">

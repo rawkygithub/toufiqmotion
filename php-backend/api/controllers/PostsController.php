@@ -3,6 +3,64 @@ declare(strict_types=1);
 
 class PostsController
 {
+    private const DUMMY_AVATAR_MARKER = 'photo-1507003211169-0a1dd7228f2d';
+    private static ?array $cachedUsersByName = null;
+    private static ?array $cachedPrimaryAdmin = null;
+
+    private static function loadUserCache(): void
+    {
+        if (self::$cachedUsersByName !== null) {
+            return;
+        }
+        self::$cachedUsersByName = [];
+        self::$cachedPrimaryAdmin = null;
+        try {
+            $pdo = Database::getConnection();
+            $rows = $pdo->query("SELECT `name`, `email`, `role`, `avatar` FROM `users` ORDER BY (`role` = 'admin') DESC, `created_at` ASC")->fetchAll();
+            foreach ($rows as $u) {
+                $key = strtolower(trim((string)($u['name'] ?? '')));
+                if ($key !== '') {
+                    self::$cachedUsersByName[$key] = $u;
+                }
+                if (self::$cachedPrimaryAdmin === null) {
+                    self::$cachedPrimaryAdmin = $u;
+                }
+            }
+        } catch (Throwable $e) {
+            // Leave cache empty on failure
+        }
+    }
+
+    private static function resolveLiveAuthor(string $storedName, string $storedAvatar, string $storedRole): array
+    {
+        self::loadUserCache();
+        $name = $storedName;
+        $avatar = trim($storedAvatar);
+        $role = $storedRole;
+
+        $matchedUser = self::$cachedUsersByName[strtolower(trim($storedName))] ?? self::$cachedPrimaryAdmin;
+        $isDummyAvatar = ($avatar === '' || str_contains($avatar, self::DUMMY_AVATAR_MARKER));
+
+        if ($matchedUser) {
+            $liveAvatar = trim((string)($matchedUser['avatar'] ?? ''));
+            if ($liveAvatar !== '' && !str_contains($liveAvatar, self::DUMMY_AVATAR_MARKER)) {
+                // Always prefer the user's real live profile photo if stored avatar is dummy/empty or matches this author
+                if ($isDummyAvatar || strtolower(trim((string)($matchedUser['name'] ?? ''))) === strtolower(trim($storedName))) {
+                    $avatar = $liveAvatar;
+                }
+            }
+            if ($name === '' && !empty($matchedUser['name'])) {
+                $name = (string)$matchedUser['name'];
+            }
+        }
+
+        return [
+            'name'   => $name,
+            'avatar' => $avatar,
+            'role'   => $role,
+        ];
+    }
+
     public static function formatArticle(?array $row): ?array
     {
         if (!$row) {
@@ -11,6 +69,11 @@ class PostsController
 
         $tags = json_decode((string)($row['tags_json'] ?? '[]'), true);
         $content = json_decode((string)($row['content_json'] ?? '[]'), true);
+        $author = self::resolveLiveAuthor(
+            (string)$row['author_name'],
+            (string)$row['author_avatar'],
+            (string)$row['author_role']
+        );
 
         return [
             'id'                  => (string)$row['id'],
@@ -24,11 +87,7 @@ class PostsController
             'image'               => (string)$row['image'],
             'featured'            => (bool)$row['featured'],
             'trendingRank'        => $row['trending_rank'] !== null ? (int)$row['trending_rank'] : null,
-            'author'              => [
-                'name'   => (string)$row['author_name'],
-                'avatar' => (string)$row['author_avatar'],
-                'role'   => (string)$row['author_role'],
-            ],
+            'author'              => $author,
             'quote'               => $row['quote'],
             'tags'                => is_array($tags) ? $tags : [],
             'content'             => is_array($content) ? $content : [],
@@ -247,6 +306,23 @@ class PostsController
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
         ');
 
+        $authorName = ($user['email'] === 'admin@toufiqmotion.com') ? 'Toufiq Motion' : 'Editorial Team';
+        $authorAvatar = '';
+        $authorRole = 'Founder & Travel Photographer';
+        try {
+            $uStmt = $pdo->prepare('SELECT `name`, `avatar`, `role` FROM `users` WHERE LOWER(`email`) = LOWER(?) LIMIT 1');
+            $uStmt->execute([(string)($user['email'] ?? '')]);
+            $uRow = $uStmt->fetch();
+            if ($uRow) {
+                if (!empty(trim((string)$uRow['name']))) {
+                    $authorName = trim((string)$uRow['name']);
+                }
+                if (!empty(trim((string)$uRow['avatar']))) {
+                    $authorAvatar = trim((string)$uRow['avatar']);
+                }
+            }
+        } catch (Throwable $e) {}
+
         $stmt->execute([
             $id,
             $slug,
@@ -258,9 +334,9 @@ class PostsController
             $readTime,
             $image,
             $featured,
-            ($user['email'] === 'admin@toufiqmotion.com') ? 'Toufiq Motion' : 'Editorial Team',
-            'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-            'Founder & Travel Photographer',
+            $authorName,
+            $authorAvatar,
+            $authorRole,
             $body['quote'] ?? null,
             json_encode($tags, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
             json_encode($contentArray, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
